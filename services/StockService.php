@@ -400,114 +400,127 @@ class StockService extends BaseService
 
 		if ($transactionType === self::TRANSACTION_TYPE_CONSUME || $transactionType === self::TRANSACTION_TYPE_INVENTORY_CORRECTION)
 		{
-			$potentialStockEntries = $this->GetProductStockEntries($productId, $locationId, false, $allowSubproductSubstitution);
+			$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
+			$db->beginTransaction();
 
-			if ($specificStockEntryId !== 'default')
+			try
 			{
-				$potentialStockEntries = FindAllObjectsInArrayByPropertyValue($potentialStockEntries, 'stock_id', $specificStockEntryId);
-			}
+				$potentialStockEntries = $this->GetProductStockEntries($productId, $locationId, false, $allowSubproductSubstitution);
 
-			if ($locationId === null)
-			{
-				$productStockAmountTotal = $this->DB->stock()->where('product_id = :1', $productId)->sum('amount');
-			}
-			else
-			{
-				$productStockAmountTotal = $this->DB->stock()->where('product_id = :1 AND location_id = :2', $productId, $locationId)->sum('amount');
-			}
-			if ($amount > $productStockAmountTotal)
-			{
-				throw new \Exception('Amount to be consumed cannot be > current unopened stock amount (if supplied, at the desired location)');
-			}
-
-			if ($transactionId === null)
-			{
-				$transactionId = uniqid();
-			}
-
-			foreach ($potentialStockEntries as $stockEntry)
-			{
-				if ($amount == 0)
+				if ($specificStockEntryId !== 'default')
 				{
-					break;
+					$potentialStockEntries = FindAllObjectsInArrayByPropertyValue($potentialStockEntries, 'stock_id', $specificStockEntryId);
 				}
 
-				if ($allowSubproductSubstitution && $stockEntry->product_id != $productId)
+				if ($locationId === null)
 				{
-					// A sub product will be used -> use QU conversions
-					$subProduct = $this->DB->products($stockEntry->product_id);
-					$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $productDetails->product->qu_id_stock, $subProduct->qu_id_stock)->fetch();
-					if ($conversion != null)
-					{
-						$amount = $amount * $conversion->factor;
-					}
-				}
-
-				if ($amount >= $stockEntry->amount)
-				{
-					// Take the whole stock entry
-					$logRow = $this->DB->stock_log()->createRow([
-						'product_id' => $stockEntry->product_id,
-						'amount' => $stockEntry->amount * -1,
-						'best_before_date' => $stockEntry->best_before_date,
-						'purchased_date' => $stockEntry->purchased_date,
-						'used_date' => date('Y-m-d'),
-						'spoiled' => $spoiled,
-						'stock_id' => $stockEntry->stock_id,
-						'transaction_type' => $transactionType,
-						'price' => $stockEntry->price,
-						'opened_date' => $stockEntry->opened_date,
-						'recipe_id' => $recipeId,
-						'transaction_id' => $transactionId,
-						'user_id' => GROCY_USER_ID,
-						'location_id' => $stockEntry->location_id,
-						'note' => $stockEntry->note,
-						'shopping_location_id' => $stockEntry->shopping_location_id
-					]);
-					$logRow->save();
-
-					$stockEntry->delete();
-
-					$amount -= $stockEntry->amount;
-
-					if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $conversion != null)
-					{
-						// A sub product with QU conversions was used
-						// => Convert the rest amount back to be based on the original (parent) product for the next round
-						$amount = $amount / $conversion->factor;
-					}
+					$productStockAmountTotal = $this->DB->stock()->where('product_id = :1', $productId)->sum('amount');
 				}
 				else
 				{
-					// Stock entry amount is > than needed amount -> split the stock entry resp. update the amount
-					$restStockAmount = $stockEntry->amount - $amount;
-
-					$logRow = $this->DB->stock_log()->createRow([
-						'product_id' => $stockEntry->product_id,
-						'amount' => $amount * -1,
-						'best_before_date' => $stockEntry->best_before_date,
-						'purchased_date' => $stockEntry->purchased_date,
-						'used_date' => date('Y-m-d'),
-						'spoiled' => $spoiled,
-						'stock_id' => $stockEntry->stock_id,
-						'transaction_type' => $transactionType,
-						'price' => $stockEntry->price,
-						'opened_date' => $stockEntry->opened_date,
-						'recipe_id' => $recipeId,
-						'transaction_id' => $transactionId,
-						'user_id' => GROCY_USER_ID,
-						'location_id' => $stockEntry->location_id,
-						'note' => $stockEntry->note,
-						'shopping_location_id' => $stockEntry->shopping_location_id
-					]);
-					$logRow->save();
-
-					$stockEntry->update([
-						'amount' => $restStockAmount
-					]);
-
-					$amount = 0;
+					$productStockAmountTotal = $this->DB->stock()->where('product_id = :1 AND location_id = :2', $productId, $locationId)->sum('amount');
 				}
+				if ($amount > $productStockAmountTotal)
+				{
+					throw new \Exception('Amount to be consumed cannot be > current unopened stock amount (if supplied, at the desired location)');
+				}
+
+				if ($transactionId === null)
+				{
+					$transactionId = uniqid();
+				}
+
+				foreach ($potentialStockEntries as $stockEntry)
+				{
+					if ($amount == 0)
+					{
+						break;
+					}
+
+					if ($allowSubproductSubstitution && $stockEntry->product_id != $productId)
+					{
+						// A sub product will be used -> use QU conversions
+						$subProduct = $this->DB->products($stockEntry->product_id);
+						$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $productDetails->product->qu_id_stock, $subProduct->qu_id_stock)->fetch();
+						if ($conversion != null)
+						{
+							$amount = $amount * $conversion->factor;
+						}
+					}
+
+					if ($amount >= $stockEntry->amount)
+					{
+						// Take the whole stock entry
+						$logRow = $this->DB->stock_log()->createRow([
+							'product_id' => $stockEntry->product_id,
+							'amount' => $stockEntry->amount * -1,
+							'best_before_date' => $stockEntry->best_before_date,
+							'purchased_date' => $stockEntry->purchased_date,
+							'used_date' => date('Y-m-d'),
+							'spoiled' => $spoiled,
+							'stock_id' => $stockEntry->stock_id,
+							'transaction_type' => $transactionType,
+							'price' => $stockEntry->price,
+							'opened_date' => $stockEntry->opened_date,
+							'recipe_id' => $recipeId,
+							'transaction_id' => $transactionId,
+							'user_id' => GROCY_USER_ID,
+							'location_id' => $stockEntry->location_id,
+							'note' => $stockEntry->note,
+							'shopping_location_id' => $stockEntry->shopping_location_id
+						]);
+						$logRow->save();
+
+						$stockEntry->delete();
+
+						$amount -= $stockEntry->amount;
+
+						if ($allowSubproductSubstitution && $stockEntry->product_id != $productId && $conversion != null)
+						{
+							// A sub product with QU conversions was used
+							// => Convert the rest amount back to be based on the original (parent) product for the next round
+							$amount = $amount / $conversion->factor;
+						}
+					}
+					else
+					{
+						// Stock entry amount is > than needed amount -> split the stock entry resp. update the amount
+						$restStockAmount = $stockEntry->amount - $amount;
+
+						$logRow = $this->DB->stock_log()->createRow([
+							'product_id' => $stockEntry->product_id,
+							'amount' => $amount * -1,
+							'best_before_date' => $stockEntry->best_before_date,
+							'purchased_date' => $stockEntry->purchased_date,
+							'used_date' => date('Y-m-d'),
+							'spoiled' => $spoiled,
+							'stock_id' => $stockEntry->stock_id,
+							'transaction_type' => $transactionType,
+							'price' => $stockEntry->price,
+							'opened_date' => $stockEntry->opened_date,
+							'recipe_id' => $recipeId,
+							'transaction_id' => $transactionId,
+							'user_id' => GROCY_USER_ID,
+							'location_id' => $stockEntry->location_id,
+							'note' => $stockEntry->note,
+							'shopping_location_id' => $stockEntry->shopping_location_id
+						]);
+						$logRow->save();
+
+						$stockEntry->update([
+							'amount' => $restStockAmount
+						]);
+
+						$amount = 0;
+					}
+				}
+
+				$db->commit();
+			}
+			catch (\Exception $ex)
+			{
+				$db->rollback();
+				throw $ex;
 			}
 
 			if (boolval(UsersService::GetInstance()->GetUserSetting(GROCY_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
@@ -991,165 +1004,179 @@ class StockService extends BaseService
 		}
 
 		$productDetails = (object)$this->GetProductDetails($productId);
-		$potentialStockEntries = $this->GetProductStockEntries($productId, $locationId, true, $allowSubproductSubstitution);
 
 		if ($product->enable_tare_weight_handling == 1)
 		{
 			throw new \Exception('Opening tare weight handling enabled products is not supported');
 		}
 
-		if ($locationId === null)
-		{
-			$productStockAmountUnopened = $this->DB->stock()->where('product_id = :1 AND open = 0', $productId)->sum('amount');
-		}
-		else
-		{
-			$productStockAmountUnopened = $this->DB->stock()->where('product_id = :1 AND open = 0 AND location_id = :2', $productId, $locationId)->sum('amount');
-		}
-		if ($amount > $productStockAmountUnopened)
-		{
-			throw new \Exception('Amount to be opened cannot be > current unopened stock amount (if supplied, at the desired location)');
-		}
+		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
+		$db->beginTransaction();
 
-		if ($specificStockEntryId !== 'default')
+		try
 		{
-			$potentialStockEntries = FindAllObjectsInArrayByPropertyValue($potentialStockEntries, 'stock_id', $specificStockEntryId);
-		}
+			$potentialStockEntries = $this->GetProductStockEntries($productId, $locationId, true, $allowSubproductSubstitution);
 
-		if ($transactionId === null)
-		{
-			$transactionId = uniqid();
-		}
-
-		foreach ($potentialStockEntries as $stockEntry)
-		{
-			if ($amount == 0)
+			if ($locationId === null)
 			{
-				break;
-			}
-
-			$newBestBeforeDate = $stockEntry->best_before_date;
-			if ($product->default_best_before_days_after_open > 0)
-			{
-				$newBestBeforeDate = date('Y-m-d', strtotime('+' . $product->default_best_before_days_after_open . ' days'));
-
-				// The new due date should be never > the original due date
-				if (strtotime($newBestBeforeDate) > strtotime($stockEntry->best_before_date))
-				{
-					$newBestBeforeDate = $stockEntry->best_before_date;
-				}
-
-				if (GROCY_FEATURE_FLAG_LABEL_PRINTER && GROCY_LABEL_PRINTER_RUN_SERVER && $productDetails->product->auto_reprint_stock_label == 1 && $newBestBeforeDate != $stockEntry->best_before_date)
-				{
-					$webhookData = array_merge([
-						'product' => $productDetails->product->name,
-						'grocycode' => (string)(new Grocycode(Grocycode::PRODUCT, $productId, [$stockEntry->stock_id])),
-						'details' => $productDetails,
-						'stock_entry' => $stockEntry,
-					], GROCY_LABEL_PRINTER_PARAMS);
-
-					if (GROCY_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING)
-					{
-						$webhookData['due_date'] = LocalizationService::GetInstance()->__t('DD') . ': ' . $newBestBeforeDate;
-					}
-
-					$runner = new WebhookRunner();
-					$runner->run(GROCY_LABEL_PRINTER_WEBHOOK, $webhookData, GROCY_LABEL_PRINTER_HOOK_JSON);
-				}
-			}
-
-			if ($allowSubproductSubstitution && $stockEntry->product_id != $productId)
-			{
-				// A sub product will be used -> use QU conversions
-				$subProduct = $this->DB->products($stockEntry->product_id);
-				$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $product->qu_id_stock, $subProduct->qu_id_stock)->fetch();
-				if ($conversion != null)
-				{
-					$amount = $amount * $conversion->factor;
-				}
-			}
-
-			if ($amount >= $stockEntry->amount)
-			{
-				// Mark the whole stock entry as opened
-				$logRow = $this->DB->stock_log()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $stockEntry->amount,
-					'best_before_date' => $stockEntry->best_before_date,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'location_id' => $stockEntry->location_id,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'transaction_type' => self::TRANSACTION_TYPE_PRODUCT_OPENED,
-					'price' => $stockEntry->price,
-					'opened_date' => date('Y-m-d'),
-					'transaction_id' => $transactionId,
-					'user_id' => GROCY_USER_ID,
-					'note' => $stockEntry->note
-				]);
-				$logRow->save();
-
-				$stockEntry->update([
-					'open' => 1,
-					'opened_date' => date('Y-m-d'),
-					'best_before_date' => $newBestBeforeDate
-				]);
-
-				$amount -= $stockEntry->amount;
+				$productStockAmountUnopened = $this->DB->stock()->where('product_id = :1 AND open = 0', $productId)->sum('amount');
 			}
 			else
 			{
-				// Stock entry amount is > than needed amount -> split the stock entry
-				$restStockAmount = $stockEntry->amount - $amount;
-
-				$newStockRow = $this->DB->stock()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $restStockAmount,
-					'best_before_date' => $stockEntry->best_before_date,
-					'purchased_date' => $stockEntry->purchased_date,
-					'location_id' => $stockEntry->location_id,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'stock_id' => uniqid(),
-					'price' => $stockEntry->price,
-					'note' => $stockEntry->note
-				]);
-				$newStockRow->save();
-
-				$logRow = $this->DB->stock_log()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $amount,
-					'best_before_date' => $stockEntry->best_before_date,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'location_id' => $stockEntry->location_id,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'transaction_type' => self::TRANSACTION_TYPE_PRODUCT_OPENED,
-					'price' => $stockEntry->price,
-					'opened_date' => date('Y-m-d'),
-					'transaction_id' => $transactionId,
-					'user_id' => GROCY_USER_ID,
-					'note' => $stockEntry->note
-				]);
-				$logRow->save();
-
-				$stockEntry->update([
-					'amount' => $amount,
-					'open' => 1,
-					'opened_date' => date('Y-m-d'),
-					'best_before_date' => $newBestBeforeDate
-				]);
-
-				$amount = 0;
+				$productStockAmountUnopened = $this->DB->stock()->where('product_id = :1 AND open = 0 AND location_id = :2', $productId, $locationId)->sum('amount');
+			}
+			if ($amount > $productStockAmountUnopened)
+			{
+				throw new \Exception('Amount to be opened cannot be > current unopened stock amount (if supplied, at the desired location)');
 			}
 
-			if ($product->move_on_open == 1)
+			if ($specificStockEntryId !== 'default')
 			{
-				$locationIdTo = $product->default_consume_location_id;
-				if (!empty($locationIdTo) && $locationIdTo != $stockEntry->location_id)
+				$potentialStockEntries = FindAllObjectsInArrayByPropertyValue($potentialStockEntries, 'stock_id', $specificStockEntryId);
+			}
+
+			if ($transactionId === null)
+			{
+				$transactionId = uniqid();
+			}
+
+			foreach ($potentialStockEntries as $stockEntry)
+			{
+				if ($amount == 0)
 				{
-					$this->TransferProduct($stockEntry->product_id, $stockEntry->amount, $stockEntry->location_id, $locationIdTo, $stockEntry->stock_id, $transactionId);
+					break;
+				}
+
+				$newBestBeforeDate = $stockEntry->best_before_date;
+				if ($product->default_best_before_days_after_open > 0)
+				{
+					$newBestBeforeDate = date('Y-m-d', strtotime('+' . $product->default_best_before_days_after_open . ' days'));
+
+					// The new due date should be never > the original due date
+					if (strtotime($newBestBeforeDate) > strtotime($stockEntry->best_before_date))
+					{
+						$newBestBeforeDate = $stockEntry->best_before_date;
+					}
+
+					if (GROCY_FEATURE_FLAG_LABEL_PRINTER && GROCY_LABEL_PRINTER_RUN_SERVER && $productDetails->product->auto_reprint_stock_label == 1 && $newBestBeforeDate != $stockEntry->best_before_date)
+					{
+						$webhookData = array_merge([
+							'product' => $productDetails->product->name,
+							'grocycode' => (string)(new Grocycode(Grocycode::PRODUCT, $productId, [$stockEntry->stock_id])),
+							'details' => $productDetails,
+							'stock_entry' => $stockEntry,
+						], GROCY_LABEL_PRINTER_PARAMS);
+
+						if (GROCY_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING)
+						{
+							$webhookData['due_date'] = LocalizationService::GetInstance()->__t('DD') . ': ' . $newBestBeforeDate;
+						}
+
+						$runner = new WebhookRunner();
+						$runner->run(GROCY_LABEL_PRINTER_WEBHOOK, $webhookData, GROCY_LABEL_PRINTER_HOOK_JSON);
+					}
+				}
+
+				if ($allowSubproductSubstitution && $stockEntry->product_id != $productId)
+				{
+					// A sub product will be used -> use QU conversions
+					$subProduct = $this->DB->products($stockEntry->product_id);
+					$conversion = $this->DB->cache__quantity_unit_conversions_resolved()->where('product_id = :1 AND from_qu_id = :2 AND to_qu_id = :3', $stockEntry->product_id, $product->qu_id_stock, $subProduct->qu_id_stock)->fetch();
+					if ($conversion != null)
+					{
+						$amount = $amount * $conversion->factor;
+					}
+				}
+
+				if ($amount >= $stockEntry->amount)
+				{
+					// Mark the whole stock entry as opened
+					$logRow = $this->DB->stock_log()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $stockEntry->amount,
+						'best_before_date' => $stockEntry->best_before_date,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'location_id' => $stockEntry->location_id,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'transaction_type' => self::TRANSACTION_TYPE_PRODUCT_OPENED,
+						'price' => $stockEntry->price,
+						'opened_date' => date('Y-m-d'),
+						'transaction_id' => $transactionId,
+						'user_id' => GROCY_USER_ID,
+						'note' => $stockEntry->note
+					]);
+					$logRow->save();
+
+					$stockEntry->update([
+						'open' => 1,
+						'opened_date' => date('Y-m-d'),
+						'best_before_date' => $newBestBeforeDate
+					]);
+
+					$amount -= $stockEntry->amount;
+				}
+				else
+				{
+					// Stock entry amount is > than needed amount -> split the stock entry
+					$restStockAmount = $stockEntry->amount - $amount;
+
+					$newStockRow = $this->DB->stock()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $restStockAmount,
+						'best_before_date' => $stockEntry->best_before_date,
+						'purchased_date' => $stockEntry->purchased_date,
+						'location_id' => $stockEntry->location_id,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'stock_id' => uniqid(),
+						'price' => $stockEntry->price,
+						'note' => $stockEntry->note
+					]);
+					$newStockRow->save();
+
+					$logRow = $this->DB->stock_log()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $amount,
+						'best_before_date' => $stockEntry->best_before_date,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'location_id' => $stockEntry->location_id,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'transaction_type' => self::TRANSACTION_TYPE_PRODUCT_OPENED,
+						'price' => $stockEntry->price,
+						'opened_date' => date('Y-m-d'),
+						'transaction_id' => $transactionId,
+						'user_id' => GROCY_USER_ID,
+						'note' => $stockEntry->note
+					]);
+					$logRow->save();
+
+					$stockEntry->update([
+						'amount' => $amount,
+						'open' => 1,
+						'opened_date' => date('Y-m-d'),
+						'best_before_date' => $newBestBeforeDate
+					]);
+
+					$amount = 0;
+				}
+
+				if ($product->move_on_open == 1)
+				{
+					$locationIdTo = $product->default_consume_location_id;
+					if (!empty($locationIdTo) && $locationIdTo != $stockEntry->location_id)
+					{
+						$this->TransferProduct($stockEntry->product_id, $stockEntry->amount, $stockEntry->location_id, $locationIdTo, $stockEntry->stock_id, $transactionId);
+					}
 				}
 			}
+
+			$db->commit();
+		}
+		catch (\Exception $ex)
+		{
+			$db->rollback();
+			throw $ex;
 		}
 
 		if (boolval(UsersService::GetInstance()->GetUserSetting(GROCY_USER_ID, 'shopping_list_auto_add_below_min_stock_amount')))
@@ -1297,186 +1324,211 @@ class StockService extends BaseService
 			throw new \Exception('Transferring tare weight enabled products is not yet possible');
 		}
 
-		$productStockAmountAtFromLocation = $this->DB->stock()->where('product_id = :1 AND location_id = :2', $productId, $locationIdFrom)->sum('amount');
-		$potentialStockEntriesAtFromLocation = $this->GetProductStockEntries($productId, $locationIdFrom);
-
-		if ($amount > $productStockAmountAtFromLocation)
+		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
+		$ownTransaction = !$db->inTransaction();
+		if ($ownTransaction)
 		{
-			throw new \Exception('Amount to be transferred cannot be > current stock amount at the source location');
+			$db->beginTransaction();
 		}
 
-		if ($specificStockEntryId !== 'default')
+		try
 		{
-			$potentialStockEntriesAtFromLocation = FindAllObjectsInArrayByPropertyValue($potentialStockEntriesAtFromLocation, 'stock_id', $specificStockEntryId);
-		}
 
-		if ($transactionId === null)
-		{
-			$transactionId = uniqid();
-		}
+			$productStockAmountAtFromLocation = $this->DB->stock()->where('product_id = :1 AND location_id = :2', $productId, $locationIdFrom)->sum('amount');
+			$potentialStockEntriesAtFromLocation = $this->GetProductStockEntries($productId, $locationIdFrom);
 
-		foreach ($potentialStockEntriesAtFromLocation as $stockEntry)
-		{
-			if ($amount == 0)
+			if ($amount > $productStockAmountAtFromLocation)
 			{
-				break;
+				throw new \Exception('Amount to be transferred cannot be > current stock amount at the source location');
 			}
 
-			$newBestBeforeDate = $stockEntry->best_before_date;
-			if (GROCY_FEATURE_FLAG_STOCK_PRODUCT_FREEZING)
+			if ($specificStockEntryId !== 'default')
 			{
-				$locationFrom = $this->DB->locations()->where('id', $locationIdFrom)->fetch();
-				$locationTo = $this->DB->locations()->where('id', $locationIdTo)->fetch();
+				$potentialStockEntriesAtFromLocation = FindAllObjectsInArrayByPropertyValue($potentialStockEntriesAtFromLocation, 'stock_id', $specificStockEntryId);
+			}
 
-				// Product was moved from a non-freezer to freezer location -> freeze
-				if ($locationFrom->is_freezer == 0 && $locationTo->is_freezer == 1 && ($productDetails->product->default_best_before_days_after_freezing > 0 || $productDetails->product->default_best_before_days_after_freezing == -1))
+			if ($transactionId === null)
+			{
+				$transactionId = uniqid();
+			}
+
+			foreach ($potentialStockEntriesAtFromLocation as $stockEntry)
+			{
+				if ($amount == 0)
 				{
-					if ($productDetails->product->default_best_before_days_after_freezing == -1)
+					break;
+				}
+
+				$newBestBeforeDate = $stockEntry->best_before_date;
+				if (GROCY_FEATURE_FLAG_STOCK_PRODUCT_FREEZING)
+				{
+					$locationFrom = $this->DB->locations()->where('id', $locationIdFrom)->fetch();
+					$locationTo = $this->DB->locations()->where('id', $locationIdTo)->fetch();
+
+					// Product was moved from a non-freezer to freezer location -> freeze
+					if ($locationFrom->is_freezer == 0 && $locationTo->is_freezer == 1 && ($productDetails->product->default_best_before_days_after_freezing > 0 || $productDetails->product->default_best_before_days_after_freezing == -1))
 					{
-						$newBestBeforeDate = date('2999-12-31');
+						if ($productDetails->product->default_best_before_days_after_freezing == -1)
+						{
+							$newBestBeforeDate = date('2999-12-31');
+						}
+						else
+						{
+							$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_freezing . ' days'));
+						}
 					}
-					else
+
+					// Product was moved from a freezer to non-freezer location -> thaw
+					if ($locationFrom->is_freezer == 1 && $locationTo->is_freezer == 0 && $productDetails->product->default_best_before_days_after_thawing > 0)
 					{
-						$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_freezing . ' days'));
+						$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_thawing . ' days'));
+					}
+
+					if (GROCY_FEATURE_FLAG_LABEL_PRINTER && GROCY_LABEL_PRINTER_RUN_SERVER && $productDetails->product->auto_reprint_stock_label == 1 && $stockEntry->best_before_date != $newBestBeforeDate)
+					{
+						$webhookData = array_merge([
+							'product' => $productDetails->product->name,
+							'grocycode' => (string)(new Grocycode(Grocycode::PRODUCT, $productId, [$stockEntry->stock_id])),
+							'details' => $productDetails,
+							'stock_entry' => $stockEntry,
+						], GROCY_LABEL_PRINTER_PARAMS);
+
+						if (GROCY_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING)
+						{
+							$webhookData['due_date'] = LocalizationService::GetInstance()->__t('DD') . ': ' . $newBestBeforeDate;
+						}
+
+						$runner = new WebhookRunner();
+						$runner->run(GROCY_LABEL_PRINTER_WEBHOOK, $webhookData, GROCY_LABEL_PRINTER_HOOK_JSON);
 					}
 				}
 
-				// Product was moved from a freezer to non-freezer location -> thaw
-				if ($locationFrom->is_freezer == 1 && $locationTo->is_freezer == 0 && $productDetails->product->default_best_before_days_after_thawing > 0)
+				$correlationId = uniqid();
+				if ($amount >= $stockEntry->amount)
 				{
-					$newBestBeforeDate = date('Y-m-d', strtotime('+' . $productDetails->product->default_best_before_days_after_thawing . ' days'));
-				}
+					// Take the whole stock entry
+					$logRowForLocationFrom = $this->DB->stock_log()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $stockEntry->amount * -1,
+						'best_before_date' => $stockEntry->best_before_date,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_FROM,
+						'price' => $stockEntry->price,
+						'opened_date' => $stockEntry->opened_date,
+						'location_id' => $stockEntry->location_id,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'correlation_id' => $correlationId,
+						'transaction_Id' => $transactionId,
+						'user_id' => GROCY_USER_ID,
+						'note' => $stockEntry->note
+					]);
+					$logRowForLocationFrom->save();
 
-				if (GROCY_FEATURE_FLAG_LABEL_PRINTER && GROCY_LABEL_PRINTER_RUN_SERVER && $productDetails->product->auto_reprint_stock_label == 1 && $stockEntry->best_before_date != $newBestBeforeDate)
+					$logRowForLocationTo = $this->DB->stock_log()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $stockEntry->amount,
+						'best_before_date' => $newBestBeforeDate,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_TO,
+						'price' => $stockEntry->price,
+						'opened_date' => $stockEntry->opened_date,
+						'location_id' => $locationIdTo,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'correlation_id' => $correlationId,
+						'transaction_Id' => $transactionId,
+						'user_id' => GROCY_USER_ID,
+						'note' => $stockEntry->note
+					]);
+					$logRowForLocationTo->save();
+
+					$stockEntry->update([
+						'location_id' => $locationIdTo,
+						'best_before_date' => $newBestBeforeDate
+					]);
+
+					$amount -= $stockEntry->amount;
+				}
+				else
 				{
-					$webhookData = array_merge([
-						'product' => $productDetails->product->name,
-						'grocycode' => (string)(new Grocycode(Grocycode::PRODUCT, $productId, [$stockEntry->stock_id])),
-						'details' => $productDetails,
-						'stock_entry' => $stockEntry,
-					], GROCY_LABEL_PRINTER_PARAMS);
+					// Stock entry amount is > than needed amount -> split the stock entry resp. update the amount
+					$restStockAmount = $stockEntry->amount - $amount;
 
-					if (GROCY_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING)
-					{
-						$webhookData['due_date'] = LocalizationService::GetInstance()->__t('DD') . ': ' . $newBestBeforeDate;
-					}
+					$logRowForLocationFrom = $this->DB->stock_log()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $amount * -1,
+						'best_before_date' => $stockEntry->best_before_date,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_FROM,
+						'price' => $stockEntry->price,
+						'opened_date' => $stockEntry->opened_date,
+						'location_id' => $stockEntry->location_id,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'correlation_id' => $correlationId,
+						'transaction_Id' => $transactionId,
+						'user_id' => GROCY_USER_ID,
+						'note' => $stockEntry->note
+					]);
+					$logRowForLocationFrom->save();
 
-					$runner = new WebhookRunner();
-					$runner->run(GROCY_LABEL_PRINTER_WEBHOOK, $webhookData, GROCY_LABEL_PRINTER_HOOK_JSON);
+					$logRowForLocationTo = $this->DB->stock_log()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $amount,
+						'best_before_date' => $newBestBeforeDate,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_TO,
+						'price' => $stockEntry->price,
+						'opened_date' => $stockEntry->opened_date,
+						'location_id' => $locationIdTo,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'correlation_id' => $correlationId,
+						'transaction_Id' => $transactionId,
+						'user_id' => GROCY_USER_ID,
+						'note' => $stockEntry->note
+					]);
+					$logRowForLocationTo->save();
+
+					// This is the existing stock entry -> remains at the source location with the rest amount
+					$stockEntry->update([
+						'amount' => $restStockAmount
+					]);
+
+					// The transferred amount gets into a new stock entry
+					$stockEntryNew = $this->DB->stock()->createRow([
+						'product_id' => $stockEntry->product_id,
+						'amount' => $amount,
+						'best_before_date' => $newBestBeforeDate,
+						'purchased_date' => $stockEntry->purchased_date,
+						'stock_id' => $stockEntry->stock_id,
+						'price' => $stockEntry->price,
+						'location_id' => $locationIdTo,
+						'shopping_location_id' => $stockEntry->shopping_location_id,
+						'open' => $stockEntry->open,
+						'opened_date' => $stockEntry->opened_date,
+						'note' => $stockEntry->note
+					]);
+					$stockEntryNew->save();
+
+					$amount = 0;
 				}
 			}
 
-			$correlationId = uniqid();
-			if ($amount >= $stockEntry->amount)
+
+			if ($ownTransaction)
 			{
-				// Take the whole stock entry
-				$logRowForLocationFrom = $this->DB->stock_log()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $stockEntry->amount * -1,
-					'best_before_date' => $stockEntry->best_before_date,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_FROM,
-					'price' => $stockEntry->price,
-					'opened_date' => $stockEntry->opened_date,
-					'location_id' => $stockEntry->location_id,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'correlation_id' => $correlationId,
-					'transaction_Id' => $transactionId,
-					'user_id' => GROCY_USER_ID,
-					'note' => $stockEntry->note
-				]);
-				$logRowForLocationFrom->save();
-
-				$logRowForLocationTo = $this->DB->stock_log()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $stockEntry->amount,
-					'best_before_date' => $newBestBeforeDate,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_TO,
-					'price' => $stockEntry->price,
-					'opened_date' => $stockEntry->opened_date,
-					'location_id' => $locationIdTo,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'correlation_id' => $correlationId,
-					'transaction_Id' => $transactionId,
-					'user_id' => GROCY_USER_ID,
-					'note' => $stockEntry->note
-				]);
-				$logRowForLocationTo->save();
-
-				$stockEntry->update([
-					'location_id' => $locationIdTo,
-					'best_before_date' => $newBestBeforeDate
-				]);
-
-				$amount -= $stockEntry->amount;
+				$db->commit();
 			}
-			else
+		}
+		catch (\Exception $ex)
+		{
+			if ($ownTransaction)
 			{
-				// Stock entry amount is > than needed amount -> split the stock entry resp. update the amount
-				$restStockAmount = $stockEntry->amount - $amount;
-
-				$logRowForLocationFrom = $this->DB->stock_log()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $amount * -1,
-					'best_before_date' => $stockEntry->best_before_date,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_FROM,
-					'price' => $stockEntry->price,
-					'opened_date' => $stockEntry->opened_date,
-					'location_id' => $stockEntry->location_id,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'correlation_id' => $correlationId,
-					'transaction_Id' => $transactionId,
-					'user_id' => GROCY_USER_ID,
-					'note' => $stockEntry->note
-				]);
-				$logRowForLocationFrom->save();
-
-				$logRowForLocationTo = $this->DB->stock_log()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $amount,
-					'best_before_date' => $newBestBeforeDate,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'transaction_type' => self::TRANSACTION_TYPE_TRANSFER_TO,
-					'price' => $stockEntry->price,
-					'opened_date' => $stockEntry->opened_date,
-					'location_id' => $locationIdTo,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'correlation_id' => $correlationId,
-					'transaction_Id' => $transactionId,
-					'user_id' => GROCY_USER_ID,
-					'note' => $stockEntry->note
-				]);
-				$logRowForLocationTo->save();
-
-				// This is the existing stock entry -> remains at the source location with the rest amount
-				$stockEntry->update([
-					'amount' => $restStockAmount
-				]);
-
-				// The transferred amount gets into a new stock entry
-				$stockEntryNew = $this->DB->stock()->createRow([
-					'product_id' => $stockEntry->product_id,
-					'amount' => $amount,
-					'best_before_date' => $newBestBeforeDate,
-					'purchased_date' => $stockEntry->purchased_date,
-					'stock_id' => $stockEntry->stock_id,
-					'price' => $stockEntry->price,
-					'location_id' => $locationIdTo,
-					'shopping_location_id' => $stockEntry->shopping_location_id,
-					'open' => $stockEntry->open,
-					'opened_date' => $stockEntry->opened_date,
-					'note' => $stockEntry->note
-				]);
-				$stockEntryNew->save();
-
-				$amount = 0;
+				$db->rollback();
 			}
+			throw $ex;
 		}
 
 		return $transactionId;
