@@ -273,6 +273,17 @@
 				</li>
 				@endif
 
+				<li class="nav-item nav-item-sidebar permission-CALENDAR @if($viewName == 'familycalendar') active-page @endif"
+					data-toggle="tooltip"
+					data-placement="right"
+					title="{{ $__t('Family Calendar') }}">
+					<a class="nav-link discrete-link"
+						href="{{ $U('/familycalendar') }}">
+						<i class="fa-solid fa-users-between-lines"></i>
+						<span class="nav-link-text">{{ $__t('Family Calendar') }}</span>
+					</a>
+				</li>
+
 				@if(GROCY_FEATURE_FLAG_STOCK)
 				<div class="nav-item-divider"></div>
 				<li class="nav-item nav-item-sidebar permission-STOCK_PURCHASE @if($viewName == 'purchase') active-page @endif"

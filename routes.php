@@ -4,6 +4,7 @@ use Grocy\Controllers\Api\BatteriesApiController;
 use Grocy\Controllers\Api\CalendarApiController;
 use Grocy\Controllers\Api\ChoresApiController;
 use Grocy\Controllers\Api\FilesApiController;
+use Grocy\Controllers\Api\FamilyCalendarApiController;
 use Grocy\Controllers\Api\GenericEntityApiController;
 use Grocy\Controllers\Api\OpenApiController;
 use Grocy\Controllers\Api\PrintApiController;
@@ -16,6 +17,7 @@ use Grocy\Controllers\BatteriesController;
 use Grocy\Controllers\CalendarController;
 use Grocy\Controllers\ChoresController;
 use Grocy\Controllers\EquipmentController;
+use Grocy\Controllers\FamilyCalendarController;
 use Grocy\Controllers\GenericEntityController;
 use Grocy\Controllers\LoginController;
 use Grocy\Controllers\RecipesController;
@@ -142,6 +144,7 @@ $app->group('', function (RouteCollectorProxy $group)
 
 	// Calendar routes
 	$group->get('/calendar', [CalendarController::class, 'Overview']);
+	$group->get('/familycalendar', [FamilyCalendarController::class, 'Overview']);
 
 	// OpenAPI routes
 	$group->get('/api', [OpenApiController::class, 'DocumentationUi']);
@@ -267,6 +270,26 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	// Calendar
 	$group->get('/calendar/ical', [CalendarApiController::class, 'Ical'])->setName('calendar-ical');
 	$group->get('/calendar/ical/sharing-link', [CalendarApiController::class, 'IcalSharingLink']);
+
+	// Family calendar
+	$group->get('/familycalendar/groups', [FamilyCalendarApiController::class, 'GetGroups']);
+	$group->post('/familycalendar/groups', [FamilyCalendarApiController::class, 'CreateGroup']);
+	$group->put('/familycalendar/groups/{groupId}', [FamilyCalendarApiController::class, 'UpdateGroup']);
+	$group->delete('/familycalendar/groups/{groupId}', [FamilyCalendarApiController::class, 'DeleteGroup']);
+	$group->get('/familycalendar/groups/{groupId}/calendars', [FamilyCalendarApiController::class, 'GetCalendars']);
+	$group->post('/familycalendar/calendars', [FamilyCalendarApiController::class, 'CreateCalendar']);
+	$group->put('/familycalendar/calendars/{calendarId}', [FamilyCalendarApiController::class, 'UpdateCalendar']);
+	$group->put('/familycalendar/calendars/{calendarId}/move', [FamilyCalendarApiController::class, 'MoveCalendar']);
+	$group->delete('/familycalendar/calendars/{calendarId}', [FamilyCalendarApiController::class, 'DeleteCalendar']);
+	$group->get('/familycalendar/calendars/{calendarId}/shares', [FamilyCalendarApiController::class, 'GetShares']);
+	$group->post('/familycalendar/calendars/{calendarId}/shares', [FamilyCalendarApiController::class, 'ShareCalendar']);
+	$group->delete('/familycalendar/calendars/{calendarId}/shares/{userId}', [FamilyCalendarApiController::class, 'RevokeShare']);
+	$group->get('/familycalendar/calendars/{calendarId}/events', [FamilyCalendarApiController::class, 'GetEvents']);
+	$group->post('/familycalendar/calendars/{calendarId}/events', [FamilyCalendarApiController::class, 'CreateEvent']);
+	$group->put('/familycalendar/events/{eventId}', [FamilyCalendarApiController::class, 'UpdateEvent']);
+	$group->delete('/familycalendar/events/{eventId}', [FamilyCalendarApiController::class, 'DeleteEvent']);
+	$group->get('/familycalendar/users', [FamilyCalendarApiController::class, 'GetUsers']);
+	$group->get('/familycalendar/users/{userId}/calendars', [FamilyCalendarApiController::class, 'GetUserCalendars']);
 })->add(new CorsMiddleware($container, $app->getResponseFactory()))->add(new JsonMiddleware($container, $app->getResponseFactory()));
 
 
