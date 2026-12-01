@@ -523,6 +523,81 @@ class StockService extends BaseService
 		}
 	}
 
+	public function ConsumeProductsBatch(array $batchRequests, &$transactionId = null)
+	{
+		if (count($batchRequests) === 0)
+		{
+			throw new \Exception('Batch requests cannot be empty');
+		}
+
+		$db = DatabaseService::GetInstance()->GetDbConnectionRaw();
+		$db->beginTransaction();
+
+		try
+		{
+			if ($transactionId === null)
+			{
+				$transactionId = uniqid();
+			}
+
+			$results = [];
+
+			foreach ($batchRequests as $index => $request)
+			{
+				if (!isset($request['product_id']) || !isset($request['amount']))
+				{
+					throw new \Exception("Batch request at index $index is missing product_id or amount");
+				}
+
+				$productId = intval($request['product_id']);
+				$amount = floatval($request['amount']);
+				$spoiled = isset($request['spoiled']) ? boolval($request['spoiled']) : false;
+				$locationId = isset($request['location_id']) ? $request['location_id'] : null;
+				$allowSubproductSubstitution = isset($request['allow_subproduct_substitution']) ? boolval($request['allow_subproduct_substitution']) : false;
+
+				$itemTransactionId = $transactionId;
+				$this->ConsumeProduct(
+					$productId,
+					$amount,
+					$spoiled,
+					self::TRANSACTION_TYPE_CONSUME,
+					'default',
+					null,
+					$locationId,
+					$itemTransactionId,
+					$allowSubproductSubstitution,
+					false
+				);
+
+				$productDetails = $this->GetProductDetails($productId);
+				$results[] = [
+					'product_id' => $productId,
+					'stock_amount' => $productDetails['stock_amount'],
+					'stock_amount_aggregated' => $productDetails['stock_amount_aggregated'],
+					'stock_amount_opened' => $productDetails['stock_amount_opened'],
+					'stock_amount_opened_aggregated' => $productDetails['stock_amount_opened_aggregated'],
+					'stock_value' => $productDetails['stock_value'],
+					'next_due_date' => $productDetails['next_due_date'],
+					'is_aggregated_amount' => $productDetails['is_aggregated_amount'],
+					'quantity_unit_stock_name' => $productDetails['quantity_unit_stock']->name,
+					'quantity_unit_stock_name_plural' => $productDetails['quantity_unit_stock']->name_plural,
+				];
+			}
+
+			$db->commit();
+
+			return [
+				'transaction_id' => $transactionId,
+				'results' => $results,
+			];
+		}
+		catch (\Exception $ex)
+		{
+			$db->rollback();
+			throw $ex;
+		}
+	}
+
 	public function EditStockEntry(int $stockRowId, float $amount, $bestBeforeDate, $locationId, $shoppingLocationId, $price, $open, $purchasedDate, $note = null)
 	{
 		$stockRow = $this->DB->stock()->where('id = :1', $stockRowId)->fetch();

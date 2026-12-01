@@ -201,6 +201,7 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->get('/stock/products/{productId}/entries', [StockApiController::class, 'ProductStockEntries']);
 	$group->get('/stock/products/{productId}/locations', [StockApiController::class, 'ProductStockLocations']);
 	$group->get('/stock/products/{productId}/price-history', [StockApiController::class, 'ProductPriceHistory']);
+	$group->post('/stock/products/batch/consume', [StockApiController::class, 'ConsumeProductsBatch']);
 	$group->post('/stock/products/{productId}/add', [StockApiController::class, 'AddProduct']);
 	$group->post('/stock/products/{productId}/consume', [StockApiController::class, 'ConsumeProduct']);
 	$group->post('/stock/products/{productId}/transfer', [StockApiController::class, 'TransferProduct']);

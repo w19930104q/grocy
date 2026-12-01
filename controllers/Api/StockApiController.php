@@ -325,6 +325,34 @@ class StockApiController extends BaseApiController
 		}
 	}
 
+	public function ConsumeProductsBatch(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);
+
+		$requestBody = $this->GetParsedAndFilteredRequestBody($request);
+
+		try
+		{
+			if ($requestBody === null)
+			{
+				throw new \Exception('Request body could not be parsed (probably invalid JSON format or missing/wrong Content-Type header)');
+			}
+
+			if (!array_key_exists('batch', $requestBody) || !is_array($requestBody['batch']))
+			{
+				throw new \Exception('A batch array is required');
+			}
+
+			$transactionId = null;
+			$result = StockService::GetInstance()->ConsumeProductsBatch($requestBody['batch'], $transactionId);
+			return $this->ApiResponse($response, $result);
+		}
+		catch (\Exception $ex)
+		{
+			return $this->GenericErrorResponse($response, $ex->getMessage());
+		}
+	}
+
 	public function ConsumeProductByBarcode(Request $request, Response $response, array $args)
 	{
 		try

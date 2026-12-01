@@ -287,6 +287,7 @@ function RefreshProductRow(productId)
 			}
 
 			var productRow = $('#product-' + productId + '-row');
+			var tableRow = stockOverviewTable.row('#product-' + productId + '-row');
 			var dueSoonThreshold = moment().add($("#info-duesoon-products").data("next-x-days"), "days");
 			var now = moment();
 			var nextDueDate = moment(result.next_due_date);
@@ -388,12 +389,24 @@ function RefreshProductRow(productId)
 				}
 			}
 
+			// Update DataTables internal data cache so export and pagination see consistent values
+			if (tableRow.length)
+			{
+				stockOverviewTable.row('#product-' + productId + '-row').invalidate();
+			}
+
 			// Needs to be delayed because of the animation above the date-text would be wrong if fired immediately...
 			setTimeout(function ()
 			{
 				RefreshContextualTimeago("#product-" + productId + "-row");
 				RefreshLocaleNumberDisplay("#product-" + productId + "-row");
 			}, Grocy.FormFocusDelay);
+
+			// Also refresh the ProductCard if it is currently showing this product
+			if ($("#productcard-modal").hasClass("show") && Grocy.Components.ProductCard)
+			{
+				Grocy.Components.ProductCard.Refresh(productId);
+			}
 		},
 		function (xhr)
 		{
@@ -413,3 +426,61 @@ $(window).on("message", function (e)
 		RefreshStatistics();
 	}
 });
+
+// Batch consume handler — atomically consumes multiple products in a single DB transaction.
+// On failure the entire batch rolls back; on success all affected rows refresh together.
+$(document).on('click', '.batch-consume-button', function (e)
+{
+	e.preventDefault();
+
+	var batchRequests = [];
+	var productIds = [];
+
+	$('.product-checkbox:checked').each(function ()
+	{
+		var productId = $(this).attr('data-product-id');
+		var consumeAmount = $(this).attr('data-consume-amount');
+
+		if (productId && consumeAmount && parseFloat(consumeAmount) > 0)
+		{
+			batchRequests.push({
+				product_id: parseInt(productId),
+				amount: parseFloat(consumeAmount),
+				spoiled: $(this).hasClass('product-checkbox-spoiled'),
+				allow_subproduct_substitution: true
+			});
+			productIds.push(productId);
+		}
+	});
+
+	if (batchRequests.length === 0)
+	{
+		toastr.warning(__t('No products selected for batch consume'));
+		return;
+	}
+
+	Grocy.FrontendHelpers.BeginUiBusy();
+
+	Grocy.Api.Post('stock/products/batch/consume', { batch: batchRequests },
+		function (result)
+		{
+			Grocy.FrontendHelpers.EndUiBusy();
+			toastr.success(__t('Batch consume completed: %s products', batchRequests.length));
+
+			// Refresh all affected rows atomically after the committed batch
+			productIds.forEach(function (productId)
+			{
+				RefreshProductRow(productId);
+			});
+
+			RefreshStatistics();
+
+			// Uncheck all checkboxes
+			$('.product-checkbox').prop('checked', false);
+		},
+		function (xhr)
+		{
+			Grocy.FrontendHelpers.EndUiBusy();
+			Grocy.FrontendHelpers.ShowGenericError('Batch consume failed — all changes rolled back', xhr.response);
+		}
+	);

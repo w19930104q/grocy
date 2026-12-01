@@ -85,6 +85,12 @@
 					title="{{ $__t('Clear filter') }}">
 					<i class="fa-solid fa-filter-circle-xmark"></i>
 				</button>
+				<button id="batch-consume-button"
+					class="btn btn-sm btn-success batch-consume-button permission-STOCK_CONSUME"
+					data-toggle="tooltip"
+					title="{{ $__t('Consume all selected products') }}">
+					<i class="fa-solid fa-utensils"></i> {{ $__t('Batch consume') }}
+				</button>
 			</div>
 		</div>
 	</div>
@@ -196,6 +202,11 @@
 				<tr id="product-{{ $currentStockEntry->product_id }}-row"
 					class="@if(GROCY_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING && $currentStockEntry->best_before_date < date('Y-m-d 23:59:59', strtotime('-1 days')) && $currentStockEntry->amount > 0) @if($currentStockEntry->due_type == 1) table-secondary @else table-danger @endif @elseif(GROCY_FEATURE_FLAG_STOCK_BEST_BEFORE_DATE_TRACKING && $currentStockEntry->best_before_date < date('Y-m-d 23:59:59', strtotime('+' . $nextXDays . ' days')) && $currentStockEntry->amount > 0) table-warning @elseif ($currentStockEntry->product_missing) table-info @endif">
 					<td class="fit-content border-right">
+						<input type="checkbox"
+							class="product-checkbox"
+							data-product-id="{{ $currentStockEntry->product_id }}"
+							data-consume-amount="@if($currentStockEntry->enable_tare_weight_handling == 1){{$currentStockEntry->tare_weight}}@else{{$currentStockEntry->amount}}@endif"
+							style="margin-right: 4px;">
 						<a class="permission-STOCK_CONSUME btn btn-success btn-sm product-consume-button @if($currentStockEntry->amount_aggregated < $currentStockEntry->quick_consume_amount || $currentStockEntry->enable_tare_weight_handling == 1) disabled @endif"
 							href="#"
 							data-toggle="tooltip"
