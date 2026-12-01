@@ -332,38 +332,55 @@ $(document).on('click', '.order-listitem-button', function (e)
 		done = 0;
 	}
 
-	$(e.currentTarget).attr('data-item-done', done);
+	var $row = $('#shoppinglistitem-' + listItemId + '-row');
+	var $button = $(e.currentTarget);
+	var $statusInfoCell = $("#shoppinglistitem-" + listItemId + "-status-info");
 
-	Grocy.Api.Put('objects/shopping_list/' + listItemId, { 'done': done },
-		function ()
-		{
-			var statusInfoCell = $("#shoppinglistitem-" + listItemId + "-status-info");
-
-			if (done == 1)
+	if (done == 0)
+	{
+		Grocy.Api.Put('objects/shopping_list/' + listItemId, { 'done': 0 },
+			function ()
 			{
-				$('#shoppinglistitem-' + listItemId + '-row').addClass("text-muted");
-				$('#shoppinglistitem-' + listItemId + '-row').addClass("text-strike-through");
-				statusInfoCell.text(statusInfoCell.text().replace("xxUNDONExx", "xxDONExx"));
-			}
-			else
+				$row.removeClass("text-muted");
+				$row.removeClass("text-strike-through");
+				$row.removeClass("table-success");
+				$statusInfoCell.text($statusInfoCell.text().replace("xxDONExx", "xxUNDONExx"));
+				shoppingListTable.rows().invalidate().draw(false);
+				$("#status-filter").trigger("change");
+				Grocy.FrontendHelpers.EndUiBusy();
+			},
+			function (xhr)
 			{
-				$('#shoppinglistitem-' + listItemId + '-row').removeClass("text-muted");
-				$('#shoppinglistitem-' + listItemId + '-row').removeClass("text-strike-through");
-				statusInfoCell.text(statusInfoCell.text().replace("xxDONExx", "xxUNDONExx"));
+				Grocy.FrontendHelpers.EndUiBusy();
+				$button.attr('data-item-done', 1);
+				console.error(xhr);
 			}
-
-			shoppingListTable.rows().invalidate().draw(false);
-			$("#status-filter").trigger("change");
-
-			Grocy.FrontendHelpers.EndUiBusy();
-		},
-		function (xhr)
-		{
-			Grocy.FrontendHelpers.EndUiBusy();
-			console.error(xhr);
-		}
-	);
+		);
+	}
+	else
+	{
+		Grocy.Api.Post('stock/shoppinglist/complete-item', { 'item_id': listItemId },
+			function (result)
+			{
+				$row.addClass("text-muted");
+				$row.addClass("text-strike-through");
+				$row.addClass("table-success");
+				$statusInfoCell.text($statusInfoCell.text().replace("xxUNDONExx", "xxDONExx"));
+				$button.attr('data-item-done', 1);
+				shoppingListTable.rows().invalidate().draw(false);
+				$("#status-filter").trigger("change");
+				Grocy.FrontendHelpers.EndUiBusy();
+			},
+			function (xhr)
+			{
+				Grocy.FrontendHelpers.EndUiBusy();
+				$button.attr('data-item-done', 0);
+				console.error(xhr);
+			}
+		);
+	}
 });
+
 
 function OnListItemRemoved()
 {

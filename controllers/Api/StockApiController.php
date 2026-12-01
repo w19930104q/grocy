@@ -254,6 +254,35 @@ class StockApiController extends BaseApiController
 		}
 	}
 
+	public function CompleteShoppingListItem(Request $request, Response $response, array $args)
+	{
+		User::CheckPermission($request, User::PERMISSION_STOCK_PURCHASE);
+
+		try
+		{
+			$requestBody = $this->GetParsedAndFilteredRequestBody($request);
+
+			$itemId = null;
+			if (array_key_exists('item_id', $requestBody) && !empty($requestBody['item_id']) && is_numeric($requestBody['item_id']))
+			{
+				$itemId = intval($requestBody['item_id']);
+			}
+
+			if ($itemId === null)
+			{
+				throw new \Exception('An item_id is required');
+			}
+
+			$result = StockService::GetInstance()->CompleteShoppingListItem($itemId);
+			return $this->ApiResponse($response, $result);
+		}
+		catch (\Exception $ex)
+		{
+			return $this->GenericErrorResponse($response, $ex->getMessage());
+		}
+	}
+
+
 	public function ConsumeProduct(Request $request, Response $response, array $args)
 	{
 		User::CheckPermission($request, User::PERMISSION_STOCK_CONSUME);

@@ -362,6 +362,59 @@ class StockService extends BaseService
 		}
 	}
 
+	public function CompleteShoppingListItem(int $itemId)
+	{
+		$shoppingListItem = $this->DB->shopping_list()->where('id = :1', $itemId)->fetch();
+
+		if ($shoppingListItem === null)
+		{
+			throw new \Exception('Shopping list item does not exist');
+		}
+
+		if (empty($shoppingListItem->product_id))
+		{
+			throw new \Exception('Shopping list item has no associated product');
+		}
+
+		if (!empty($shoppingListItem->stock_transaction_id))
+		{
+			if ($shoppingListItem->done != 1)
+			{
+				$shoppingListItem->update(['done' => 1]);
+			}
+
+			return [
+				'item_id' => $itemId,
+				'transaction_id' => $shoppingListItem->stock_transaction_id,
+				'already_completed' => true
+			];
+		}
+
+		$transactionId = null;
+		$this->AddProduct(
+			$shoppingListItem->product_id,
+			floatval($shoppingListItem->amount),
+			null,
+			self::TRANSACTION_TYPE_PURCHASE,
+			date('Y-m-d'),
+			null,
+			null,
+			null,
+			$transactionId
+		);
+
+		$shoppingListItem->update([
+			'done' => 1,
+			'stock_transaction_id' => $transactionId
+		]);
+
+		return [
+			'item_id' => $itemId,
+			'transaction_id' => $transactionId,
+			'already_completed' => false
+		];
+	}
+
 	public function ConsumeProduct(int $productId, float $amount, bool $spoiled, $transactionType, $specificStockEntryId = 'default', $recipeId = null, $locationId = null, &$transactionId = null, $allowSubproductSubstitution = false, $consumeExactAmount = false)
 	{
 		if (!$this->ProductExists($productId))

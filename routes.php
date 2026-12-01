@@ -230,6 +230,7 @@ $app->group('/api', function (RouteCollectorProxy $group)
 	$group->post('/stock/shoppinglist/clear', [StockApiController::class, 'ClearShoppingList']);
 	$group->post('/stock/shoppinglist/add-product', [StockApiController::class, 'AddProductToShoppingList']);
 	$group->post('/stock/shoppinglist/remove-product', [StockApiController::class, 'RemoveProductFromShoppingList']);
+	$group->post('/stock/shoppinglist/complete-item', [StockApiController::class, 'CompleteShoppingListItem']);
 
 	// Recipes
 	$group->post('/recipes/{recipeId}/add-not-fulfilled-products-to-shoppinglist', [RecipesApiController::class, 'AddNotFulfilledProductsToShoppingList']);
